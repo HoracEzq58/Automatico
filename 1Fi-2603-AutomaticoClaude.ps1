@@ -1,12 +1,15 @@
-# ==============================================================================
-# Nombre Script: "1Fi-2603-AutomaticoClaude.ps1" version 6 (unificada) 12/09/2026
+# =========================================================================================
+# Nombre Script: "1Fi-2603-AutomaticoClaude.ps1" v8 21/10/26 v6 (unificada) 12/09/2026
 # Basado en: "1Fi-2601-AutomaticoClaude.ps1"
 # Reescrito por: Claude (Anthropic) - 2026-09-12
+# Corregido por: Claude (Anthropic) - 2026-10-21 (version 6.1): se elimino el bloque
+#   $respuestas = @{ duplicado de la Seccion 00 (error de sintaxis: el script no
+#   arrancaba) y se quitaron las letras con tilde de los textos (PS5 lee mal UTF-8 sin BOM).
 # Requiere: PowerShell 5 (compatible con W10 IoT LTSC recien instalado)
 # Ejecutar como: Administrador
 # SET-EXECUTIONPOLICY -EXECUTIONPOLICY UNRESTRICTED -SCOPE LocalMachine
 # iwr -useb https://christitus.com/win | iex
-# ==============================================================================
+# ==========================================================================================
 #
 # CAMBIOS vs version anterior (1Fi-2601):
 #
@@ -302,10 +305,10 @@ try {
 }
 Write-Log "--- [SECCION 03] Completada ---" "INFO" "Yellow"
 # ==============================================================================
-# SECCION 04 (Ex 05) - COPIAR ARCHIVO ESPAÑOL PARA NOTEPAD++
+# SECCION 04 (Ex 05) - COPIAR ARCHIVO ESPANOL PARA NOTEPAD++
 # ==============================================================================
 Write-Log "" "INFO" "White"
-Write-Log "--- SECCION 05: ARCHIVO ESPAÑOL NOTEPAD++ ---" "INFO" "Yellow"
+Write-Log "--- SECCION 05: ARCHIVO ESPANOL NOTEPAD++ ---" "INFO" "Yellow"
 
 $nppSpanishOrigen = "C:\Users\Public\Documents\Automatico\Tools\spanish.xml"
 $nppDir           = "C:\Program Files\Notepad++"

@@ -1,13 +1,26 @@
 # ==============================================================================
-# Nombre Script: "3TuPcVolaraClaude.ps1" version 7  12/10/2026
+# Nombre Script: "3TuPcVolaraClaude.ps1" version 8  21/10/2026
 # Basado en: "3TuPcVolaraClaude.ps1"  version 6 (unificada) 12/09/2026
 # Revisado y corregido por: Claude (Anthropic) - 10/03/2026
 # Actualizado por: Claude (Anthropic) - 2026-03-16
 # Actualizado por: Claude (Anthropic) - 2026-06-02
 # Actualizado por: Claude (Anthropic) - 2026-08-16
 # Actualizado por: Claude (Anthropic) - 2026-10-12
+# Actualizado por: Claude (Anthropic) - 2026-10-21
 # Requiere: PowerShell 7 | Administrador | W10 IoT LTSC
 # ==============================================================================
+#
+# CAMBIOS 2026-10-21 (version 8):
+#
+#  [SECCION 21 NUEVA] Ajustes de interfaz del machete "Tu PC va a volar": sugerencias
+#          y Spotlight, Inicio, bandeja, experiencias compartidas, politica de Delivery
+#          Optimization e idioma espanol (con switch $InstalarIdiomaEs).
+#
+#  [ORDEN] La Seccion 20 (llama al S4, que reinicia la PC) siempre corre ULTIMA,
+#          aunque la 21 sea numericamente mayor.
+#
+#  [SECCION 11] Get-Disk no trae MediaType: ahora se completa con Get-PhysicalDisk
+#          (antes quedaba "no identificado" y no aplicaba la logica de SysMain).
 #
 # CAMBIOS 2026-10-12 (version 7):
 #
@@ -694,6 +707,12 @@ try {
     $mediaType   = $disco.MediaType   # SSD / HDD / Unspecified
     $busType     = $disco.BusType     # NVMe / SATA / USB / etc.
 
+    # Get-Disk no trae MediaType: se toma de Get-PhysicalDisk
+    if ([string]::IsNullOrWhiteSpace([string]$mediaType) -or $mediaType -eq "Unspecified") {
+        $pd = Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.DeviceId -eq $particion.DiskNumber }
+        if ($pd) { $mediaType = [string]$pd.MediaType }
+    }
+
     # --- Deteccion de RAM total ---
     $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 
@@ -1248,13 +1267,131 @@ if (-not $LlamarScript4) {
 Write-Log "--- [SECCION 20] Completada ---" "INFO" "Yellow"
 }
 
+function Invoke-Seccion21 {
+    # Ajustes de interfaz del machete: Inicio, bloqueo, bandeja, experiencias compartidas, idioma
+#######################################################
+# SECCION 21 - AJUSTES DE INTERFAZ (machete "Tu PC va a volar")
+# Todo en HKCU (usuario que corre la cadena), salvo la politica de
+# Delivery Optimization (HKLM) y el paquete de idioma (Windows Update).
+# Se ejecuta ANTES de la Seccion 20 porque el S4 reinicia la PC al terminar.
+#######################################################
+Write-Log "" "INFO" "White"
+Write-Log "--- SECCION 21: AJUSTES DE INTERFAZ ---" "INFO" "Yellow"
+
+$InstalarIdiomaEs = $true   # $false = salta el paquete de idioma (tarda y necesita Windows Update)
+
+function Set-RegDword {
+    param([string]$Path, [string]$Name, [int]$Value)
+    if (!(Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
+    New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType DWord -Force | Out-Null
+}
+
+# --- A) Sugerencias, consejos, Spotlight y "datos curiosos" ---
+try {
+    $cdm = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
+    $clavesCdm = @(
+        "SubscribedContent-310093Value", "SubscribedContent-338387Value",
+        "SubscribedContent-338388Value", "SubscribedContent-338389Value",
+        "SubscribedContent-338393Value", "SubscribedContent-353694Value",
+        "SubscribedContent-353696Value", "SubscribedContent-353698Value",
+        "SystemPaneSuggestionsEnabled",  "SoftLandingEnabled",
+        "RotatingLockScreenEnabled",     "RotatingLockScreenOverlayEnabled",
+        "SilentInstalledAppsEnabled",    "PreInstalledAppsEnabled",
+        "OemPreInstalledAppsEnabled"
+    )
+    foreach ($c in $clavesCdm) { Set-RegDword -Path $cdm -Name $c -Value 0 }
+    Set-RegDword -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\UserProfileEngagement" -Name "ScoobeSystemSettingEnabled" -Value 0
+    Write-Log "  [OK] Sugerencias, Spotlight y datos curiosos de bloqueo desactivados." "INFO" "Green"
+} catch {
+    Write-Log "  [ERROR] Sugerencias/Spotlight: $_" "ERROR" "Red"
+}
+
+# --- B) Inicio (sin mas usadas ni elementos recientes) y avisos de OneDrive en el Explorador ---
+try {
+    $adv = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+    Set-RegDword -Path $adv -Name "Start_TrackProgs" -Value 0
+    Set-RegDword -Path $adv -Name "Start_TrackDocs"  -Value 0
+    Set-RegDword -Path $adv -Name "ShowSyncProviderNotifications" -Value 0
+    Write-Log "  [OK] Inicio: sin 'mas usadas' ni elementos recientes. Sin avisos de proveedor de sync." "INFO" "Green"
+} catch {
+    Write-Log "  [ERROR] Ajustes de Inicio: $_" "ERROR" "Red"
+}
+
+# --- C) Bandeja: mostrar todos los iconos y ocultar Meet Now ---
+# (El Explorer se reinicia despues, en el Paso 4 del S4.)
+try {
+    Set-RegDword -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer" -Name "EnableAutoTray" -Value 0
+    Set-RegDword -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name "HideSCAMeetNow" -Value 1
+    Write-Log "  [OK] Bandeja: todos los iconos visibles, Meet Now oculto." "INFO" "Green"
+} catch {
+    Write-Log "  [ERROR] Bandeja: $_" "ERROR" "Red"
+}
+
+# --- D) Experiencias compartidas (compartir entre dispositivos): desactivado ---
+try {
+    $cdp = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CDP"
+    Set-RegDword -Path $cdp -Name "CdpSessionUserAuthzPolicy"       -Value 0
+    Set-RegDword -Path $cdp -Name "NearShareChannelUserAuthzPolicy" -Value 0
+    Set-RegDword -Path $cdp -Name "RomeSdkChannelUserAuthzPolicy"   -Value 0
+    Write-Log "  [OK] Experiencias compartidas desactivadas." "INFO" "Green"
+} catch {
+    Write-Log "  [ERROR] Experiencias compartidas: $_" "ERROR" "Red"
+}
+
+# --- E) Delivery Optimization: refuerzo por la ruta de POLITICA (la Seccion 7 usa otra) ---
+try {
+    Set-RegDword -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization" -Name "DODownloadMode" -Value 0
+    Write-Log "  [OK] Delivery Optimization: politica en modo 0 (sin P2P)." "INFO" "Green"
+} catch {
+    Write-Log "  [ERROR] Politica de Delivery Optimization: $_" "ERROR" "Red"
+}
+
+# --- F) Paquete de idioma espanol (sin probar en equipos reales: ver nota en el chat) ---
+if (-not $InstalarIdiomaEs) {
+    Write-Log "  [i] Idioma: omitido (InstalarIdiomaEs = false)." "INFO" "Gray"
+} else {
+    $tmpIdioma = Join-Path $env:TEMP "IdiomaEs.ps1"
+    try {
+        @'
+$ErrorActionPreference = 'Stop'
+# Busca el paquete es-AR; si Windows no lo ofrece, cae a es-MX
+$cap = Get-WindowsCapability -Online -Name 'Language.Basic~~~es-AR*' | Select-Object -First 1
+if (-not $cap) { $cap = Get-WindowsCapability -Online -Name 'Language.Basic~~~es-MX*' | Select-Object -First 1 }
+if (-not $cap) { throw 'No hay paquete de idioma es-AR ni es-MX disponible.' }
+$tag = ($cap.Name -split '~')[3]
+if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }
+Set-WinUserLanguageList (New-WinUserLanguageList 'es-AR') -Force
+Set-WinUILanguageOverride $tag
+Set-WinSystemLocale 'es-AR'
+Set-Culture 'es-AR'
+Set-WinHomeLocation -GeoId 11
+Write-Output "Idioma de pantalla: $tag"
+'@ | Set-Content -Path $tmpIdioma -Encoding UTF8
+
+        Write-Log "  Instalando paquete de idioma espanol (puede tardar varios minutos)..." "INFO" "Yellow"
+        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $tmpIdioma
+        if ($LASTEXITCODE -eq 0) {
+            Write-Log "  [OK] Idioma espanol configurado (se ve completo tras el reinicio)." "INFO" "Green"
+        } else {
+            Write-Log "  [WARN] El paquete de idioma no se pudo instalar (ExitCode: $LASTEXITCODE). Sigue en el idioma original." "WARN" "Yellow"
+        }
+    } catch {
+        Write-Log "  [ERROR] Idioma espanol: $_" "ERROR" "Red"
+    } finally {
+        Remove-Item $tmpIdioma -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Log "--- [SECCION 21] Completada ---" "INFO" "Yellow"
+}
+
 # ==============================================================================
 # EJECUCION - que secciones correr
 # ==============================================================================
 # Se maneja con las mismas variables "interruptor" de arriba ($RangoSecciones y
 # $MenuInteractivo), para no romper la logica de automatizacion/cadena de scripts.
 #
-#   $RangoSecciones = ""                -> corre TODAS (1 a 20), modo normal/automatico
+#   $RangoSecciones = ""                -> corre TODAS (1 a 21), modo normal/automatico
 #   $RangoSecciones = "19"              -> corre SOLO la seccion 19 (AutoRAM)
 #   $RangoSecciones = "1-5,10,15-18"    -> corre un rango + sueltas + otro rango
 #   $MenuInteractivo = $true            -> te pregunta el rango con Read-Host antes
@@ -1283,13 +1420,14 @@ $TablaSecciones = [ordered]@{
     18 = "Verificacion final de servicios (+ CTF Loader)"
     19 = "AutoRAM - instalacion inteligente"
     20 = "Llamado al Script 4"
+    21 = "Ajustes de interfaz (Inicio, bloqueo, bandeja, idioma)"
 }
 
 function ConvertTo-RangoSecciones {
     param([string]$Texto)
     $resultado = [System.Collections.Generic.List[int]]::new()
     if ([string]::IsNullOrWhiteSpace($Texto) -or $Texto.Trim() -eq "0") {
-        return @(1..20)
+        return @(1..21)
     }
     foreach ($parte in ($Texto -split ",")) {
         $p = $parte.Trim()
@@ -1298,10 +1436,10 @@ function ConvertTo-RangoSecciones {
             $ini, $fin = $p -split '-'
             $ini = [int]$ini; $fin = [int]$fin
             if ($ini -gt $fin) { $tmp = $ini; $ini = $fin; $fin = $tmp }
-            foreach ($n in $ini..$fin) { if ($n -ge 1 -and $n -le 20) { $resultado.Add($n) } }
+            foreach ($n in $ini..$fin) { if ($n -ge 1 -and $n -le 21) { $resultado.Add($n) } }
         } elseif ($p -match '^\d+$') {
             $n = [int]$p
-            if ($n -ge 1 -and $n -le 20) { $resultado.Add($n) }
+            if ($n -ge 1 -and $n -le 21) { $resultado.Add($n) }
         } else {
             Write-Log "  [WARN] Fragmento de rango no entendido, se ignora: '$p'" "WARN" "Yellow"
         }
@@ -1314,24 +1452,29 @@ function Show-MenuSecciones {
     Write-Host "=============================================" -ForegroundColor Cyan
     Write-Host "  3TuPcVolaraClaude - Selector de secciones" -ForegroundColor Cyan
     Write-Host "=============================================" -ForegroundColor Cyan
-    foreach ($n in 1..20) {
+    foreach ($n in 1..21) {
         Write-Host ("  {0,2} - {1}" -f $n, $TablaSecciones[$n])
     }
     Write-Host ""
     Write-Host "Ejemplos: 19  /  1-5,10,15-18  /  9,11,19  /  0 (= todas)" -ForegroundColor Gray
-    $entrada = Read-Host "Que secciones queres correr? (Enter o 0 = todas, 1 a 20)"
+    $entrada = Read-Host "Que secciones queres correr? (Enter o 0 = todas, 1 a 21)"
     return $entrada
 }
 
 if ($ModoCadena) {
     # Llamado desde el S2: se infiere que van las 20 secciones, sin preguntar nada.
-    $SeccionesAEjecutar = @(1..20)
-    Write-Log "Modo cadena (llamado desde S2): las 20 secciones corren directo." "INFO" "Cyan"
+    $SeccionesAEjecutar = @(1..21)
+    Write-Log "Modo cadena (llamado desde S2): las 21 secciones corren directo." "INFO" "Cyan"
 } elseif ($MenuInteractivo) {
     $entradaMenu = Show-MenuSecciones
     $SeccionesAEjecutar = ConvertTo-RangoSecciones -Texto $entradaMenu
 } else {
     $SeccionesAEjecutar = ConvertTo-RangoSecciones -Texto $RangoSecciones
+}
+
+# La Seccion 20 llama al S4, que reinicia la PC al terminar: siempre va ultima
+if ($SeccionesAEjecutar -contains 20) {
+    $SeccionesAEjecutar = @($SeccionesAEjecutar | Where-Object { $_ -ne 20 }) + 20
 }
 
 Write-Log "" "INFO" "White"

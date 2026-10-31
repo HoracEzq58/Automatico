@@ -1,11 +1,13 @@
 # ================================================================================
-# Nombre Script: "4InstallAppsDesktop-Claude.ps1"  version 7  12/10/2026
+# Nombre Script: "4InstallAppsDesktop-Claude.ps1"  version 8  21/10/2026
 # Basado en: version 6 (unificada) 12/09/2026
 # Reescrito por: Claude (Anthropic) - 2026-10-12
+# Actualizado por: Claude (Anthropic) - 2026-10-21
 # Requiere: PowerShell 7 | Administrador | Chocolatey instalado
 # Flujo: 1)Instalar -> 1.5)ConfigEverything -> 2)Verificar faltantes ->
 #        2.5)Asegurar Chrome -> 3)Renombrar SSD -> 3.5)EmptyStandbyList ->
-#        4)Macros TinyTask -> reinicio (solo si se corre completo)
+#        3.6)Espanol Notepad++ -> 4)Anclar barra de tareas (layout XML) ->
+#        4.5)Quitar icono de Edge del escritorio -> reinicio (solo si se corre completo)
 # ================================================================================
 #
 # USO:
@@ -13,8 +15,18 @@
 #   Solo algunos pasos:        pwsh -File .\4InstallAppsDesktop-Claude.ps1 -Solo 2.5,4
 #                              (desde una consola pwsh ya abierta conviene usar
 #                               comillas:  .\4InstallAppsDesktop-Claude.ps1 -Solo '2.5','4' )
-#   Pasos validos: 1, 1.5, 2, 2.5, 3, 3.5, 4
+#   Pasos validos: 1, 1.5, 2, 2.5, 3, 3.5, 3.6, 4, 4.5
 #   Con -Solo NO se reinicia el equipo al final.
+#
+# CAMBIOS v8 (2026-10-21):
+#
+#  [PASO 4 REEMPLAZADO] Ya no hay macros TinyTask ni carpeta Tools\TiniTask: la barra
+#           de tareas se arma con un layout XML (Explorador, Chrome, Panel de control,
+#           Excel y Word; desancla el resto). Chrome y Office se anclan solo si estan
+#           realmente instalados. Sin exclusiones de Defender, sin tocar mouse.
+#
+#  [PASO 4.5 NUEVO] Borra el icono de Edge del escritorio (publico y de cada usuario)
+#           y pide a Edge Update que no lo vuelva a crear. No desinstala Edge.
 #
 # CAMBIOS v7 (2026-10-12):
 #
@@ -34,17 +46,7 @@
 #
 #  [PASO 3.6 NUEVO] Mudado del S1, Notepad++ ahora se instala desde este S4
 #
-#        4)	Anclar barra de tareas (layout XML) -> reinicio (solo si se corre completo)
-#			- Anclado por layout XML (ya no hay macros TinyTask)
-#           - Sin exit ni ErrorActionPreference Stop: si falla, loguea y sigue.
-#           - WaitForExit en vez de Wait-Process (evita falso timeout cuando
-#             la macro termina antes de llegar a esperar).
-#           - Sin Office se omiten solo Excel y Word; sin Chrome, solo Google.
-#           - Registro de macros ya hechas (Tools\TiniTask\MacrosHechas.txt):
-#             al repetir -Solo 4 no vuelve a correr las que ya funcionaron
-#             (anclar de nuevo podria desanclar). Para repetir todo, borrar
-#             ese archivo.
-#           - Cuenta regresiva de 10 s: NO tocar mouse ni teclado.
+#  [PASO 4] (v7: macros TinyTask; reemplazado en v8 por layout XML, ver arriba)
 #
 #  [REINICIO] Solo se reinicia si se corrio completo (sin -Solo).
 #
@@ -200,7 +202,7 @@ function Install-ChocoConReintentos {
 # ==============================================================================
 
 Write-Log "=============================================" "INFO" "Magenta"
-Write-Log "  4InstallAppsDesktop-Claude.ps1 (v7)  INICIO" "INFO" "Magenta"
+Write-Log "  4InstallAppsDesktop-Claude.ps1 (v8)  INICIO" "INFO" "Magenta"
 Write-Log "=============================================" "INFO" "Magenta"
 Write-Log "Usuario   : $env:USERNAME en $env:COMPUTERNAME" "INFO" "Cyan"
 Write-Log "PS Version: $($PSVersionTable.PSVersion)" "INFO" "Cyan"
@@ -658,7 +660,7 @@ try {
                 $items += "<taskbar:DesktopApp DesktopApplicationLinkPath=`"$lnk`" />"
                 Write-Log "  [OK] $n se ancla." "INFO" "Green"
             } else {
-                Write-Log "  [WARN] No existe $lnk: $n no se ancla." "WARN" "Yellow"
+                Write-Log "  [WARN] No existe ${lnk}: $n no se ancla." "WARN" "Yellow"
             }
         }
     } else {
@@ -709,6 +711,47 @@ Write-Log "--- [PASO 4] Completado ---" "INFO" "Yellow"
 }
 
 # ==============================================================================
+# PASO 4.5 - QUITAR EL ICONO DE EDGE DEL ESCRITORIO
+# Borra el acceso directo (escritorio publico y de cada usuario) y le pide a
+# Edge Update que no lo vuelva a crear. NO desinstala Edge.
+# ==============================================================================
+if (Test-Paso '4.5') {
+Write-Log "" "INFO" "White"
+Write-Log "--- PASO 4.5: ICONO DE EDGE DEL ESCRITORIO ---" "INFO" "Yellow"
+
+try {
+    # Politica de Edge Update: no crear el acceso directo en instalaciones/actualizaciones futuras
+    $euKey = 'HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate'
+    if (-not (Test-Path $euKey)) { New-Item -Path $euKey -Force | Out-Null }
+    Set-ItemProperty -Path $euKey -Name 'CreateDesktopShortcutDefault' -Value 0 -Type DWord
+    Set-ItemProperty -Path $euKey -Name 'CreateDesktopShortcut{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}' -Value 0 -Type DWord
+    Write-Log "  [OK] Edge Update: no volvera a crear el acceso directo." "INFO" "Green"
+
+    # Escritorios a revisar: publico + cada perfil (incluye el redirigido a OneDrive)
+    $escritorios = @("C:\Users\Public\Desktop")
+    foreach ($perfil in (Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue)) {
+        $escritorios += (Join-Path $perfil.FullName 'Desktop')
+        $escritorios += (Join-Path $perfil.FullName 'OneDrive\Desktop')
+    }
+
+    $borrados = 0
+    foreach ($esc in ($escritorios | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $esc)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $esc -Filter 'Microsoft Edge*.lnk' -Force -ErrorAction SilentlyContinue)) {
+            Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+            Write-Log "  [OK] Eliminado: $($f.FullName)" "INFO" "Green"
+            $borrados++
+        }
+    }
+    if ($borrados -eq 0) { Write-Log "  [i] No habia accesos directos de Edge en el escritorio." "INFO" "Gray" }
+} catch {
+    Write-Log "  [ERROR] Icono de Edge: $($_.Exception.Message)" "ERROR" "Red"
+}
+
+Write-Log "--- [PASO 4.5] Completado ---" "INFO" "Yellow"
+}
+
+# ==============================================================================
 # FIN DEL SCRIPT
 # S5 queda descartado (ver Script 1) - no hay llamado a ningun script mas.
 # Reinicio automatico solo en corrida completa: el rename de equipo (S2) y los
@@ -717,7 +760,7 @@ Write-Log "--- [PASO 4] Completado ---" "INFO" "Yellow"
 # ==============================================================================
 Write-Log "" "INFO" "White"
 Write-Log "=============================================" "INFO" "Magenta"
-Write-Log "  4InstallAppsDesktop-Claude.ps1 (v7)  FIN" "INFO" "Green"
+Write-Log "  4InstallAppsDesktop-Claude.ps1 (v8)  FIN" "INFO" "Green"
 Write-Log "=============================================" "INFO" "Magenta"
 Write-Log "Log       : $global:LogFile" "INFO" "Cyan"
 Write-Log "" "INFO" "White"
