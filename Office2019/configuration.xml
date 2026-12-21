@@ -1,0 +1,9 @@
+<Configuration>
+  <Remove All="TRUE" />
+  <Add OfficeClientEdition="64" Channel="Current">
+    <Product ID="Professional2019Retail">
+      <Language ID="es-es" />
+    </Product>
+  </Add>
+  <Display Level="Full" AcceptEULA="TRUE" />
+</Configuration>

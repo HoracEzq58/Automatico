@@ -1,0 +1,2 @@
+cd "C:\Users\Public\Documents\Automatico\Office2019"
+setup.exe /configure quitar.xml
