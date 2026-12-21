@@ -1,0 +1,271 @@
+# ============================================================
+# Nombre de Archivo "SimilCPU-Z-Old-Machine.ps1"
+# Version 1 en pwsh - 21/12/2026   -  Grok
+# Reporte de Hardware estilo CPU-Z (taller)
+# Compatible con PowerShell 7 (recomendado) y Windows PowerShell 5.1
+# Soporta DDR2 / DDR3 / DDR4 / DDR5
+# ============================================================
+
+# Forzar UTF8 para que se vean bien los caracteres
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
+$ErrorActionPreference = "Stop"
+$pcName = $env:COMPUTERNAME
+$outFile = Join-Path $PSScriptRoot "$pcName.txt"
+
+Write-Host "Generando reporte de hardware, aguarde..." -ForegroundColor Cyan
+Write-Host ""
+
+# ------------------------------------------------------------
+# Función auxiliar para limpiar strings
+# ------------------------------------------------------------
+function Clean-String {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return "?" }
+    $clean = $Value.Trim() -replace '^0+$', '?'
+    if ([string]::IsNullOrWhiteSpace($clean)) { return "?" }
+    return $clean
+}
+
+# ------------------------------------------------------------
+# Inicio del reporte
+# ------------------------------------------------------------
+$report = @()
+$report += "=============================================="
+$report += "  REPORTE DE HARDWARE - TALLER  (v8 - PowerShell)"
+$report += "=============================================="
+$report += "Equipo  : $pcName"
+$report += "Usuario : $env:USERNAME"
+$report += "Fecha   : $(Get-Date -Format 'dd/MM/yyyy   Hora: HH:mm:ss')"
+$report += "=============================================="
+$report += ""
+
+# ============================================================
+# CPU
+# ============================================================
+$report += "[CPU]"
+
+try {
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+} catch {
+    $cpu = Get-WmiObject Win32_Processor | Select-Object -First 1
+}
+
+if ($cpu) {
+    $report += "Modelo    : $($cpu.Name.Trim())"
+    $report += "Nucleos   : $($cpu.NumberOfCores)"
+    $report += "Logicos   : $($cpu.NumberOfLogicalProcessors)"
+    $report += "Velocidad : $($cpu.MaxClockSpeed) MHz"
+} else {
+    $report += "Modelo    : No detectado"
+}
+$report += ""
+
+# ============================================================
+# MEMORIA RAM
+# ============================================================
+$report += "[MEMORIA RAM]"
+
+try {
+    $rams = Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop
+} catch {
+    $rams = Get-WmiObject Win32_PhysicalMemory
+}
+
+$validRams = $rams | Where-Object { $_.Capacity -gt 0 }
+
+# Tipo de memoria
+$tipoRAM = "Desconocido"
+$smbiosType = ($validRams | Select-Object -First 1).SMBIOSMemoryType
+
+switch ($smbiosType) {
+    19 { $tipoRAM = "DDR2" }
+    20 { $tipoRAM = "DDR2 FB-DIMM" }
+    24 { $tipoRAM = "DDR3" }
+    26 { $tipoRAM = "DDR4" }
+    34 { $tipoRAM = "DDR5" }
+    default {
+        # Fallback MemoryType viejo
+        $oldType = ($validRams | Select-Object -First 1).MemoryType
+        switch ($oldType) {
+            20 { $tipoRAM = "DDR" }
+            21 { $tipoRAM = "DDR2" }
+            22 { $tipoRAM = "DDR2 FB-DIMM" }
+            24 { $tipoRAM = "DDR3" }
+            26 { $tipoRAM = "DDR4" }
+        }
+    }
+}
+$report += "Tipo      : $tipoRAM"
+
+# Velocidad
+$speed = ($validRams | Where-Object { $_.Speed -gt 0 } | Select-Object -First 1).Speed
+if ($speed) {
+    $report += "Velocidad : $speed MHz"
+} else {
+    $report += "Velocidad : No detectada"
+}
+
+# Total
+try {
+    $totalGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+} catch {
+    $totalGB = [math]::Round((Get-WmiObject Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+}
+$report += "Total     : $totalGB GB"
+
+# Slots en uso
+$slots = @($validRams).Count
+$report += "Slots en uso: $slots"
+
+# Canal estimado
+$canal = "No detectado"
+if ($slots -eq 1) { $canal = "Single Channel (1 modulo)" }
+elseif ($slots -eq 2) {
+    $sizes = $validRams | ForEach-Object { $_.Capacity }
+    if ($sizes[0] -eq $sizes[1]) {
+        $canal = "Dual Channel probable (2 modulos iguales)"
+    } else {
+        $canal = "Single/Flex Channel posible (2 modulos distintos)"
+    }
+}
+elseif ($slots -gt 2) { $canal = "Multi Channel posible ($slots modulos)" }
+$report += "Canal     : $canal"
+$report += ""
+
+# Detalle de módulos
+$report += "--- Detalle de modulos ---"
+if ($slots -eq 0) {
+    $report += "No se detectaron modulos"
+} else {
+    $i = 0
+    foreach ($ram in $validRams) {
+        $i++
+        $manu = Clean-String $ram.Manufacturer
+        $part = Clean-String $ram.PartNumber
+        $size = [math]::Round($ram.Capacity / 1GB, 1)
+        $spd  = if ($ram.Speed) { $ram.Speed } else { "?" }
+        $report += "Modulo $i  : $manu  $part  ($size GB @ $spd MHz)"
+    }
+}
+$report += ""
+
+# ============================================================
+# DISCOS
+# ============================================================
+$report += "[DISCO]"
+
+try {
+    $disks = Get-CimInstance Win32_DiskDrive -ErrorAction Stop
+} catch {
+    $disks = Get-WmiObject Win32_DiskDrive
+}
+
+if ($disks) {
+    foreach ($disk in $disks) {
+        $model = Clean-String $disk.Model
+        $iface = Clean-String $disk.InterfaceType
+        $size  = [math]::Round($disk.Size / 1GB, 1)
+        $report += "Modelo    : $model"
+        $report += "Interfaz  : $iface"
+        $report += "Tamanio   : $size GB"
+        $report += ""
+    }
+} else {
+    $report += "Modelo    : No detectado"
+    $report += "Interfaz  : No detectada"
+    $report += "Tamanio   : No detectado"
+    $report += ""
+}
+
+# ============================================================
+# MOTHERBOARD + SOCKET
+# ============================================================
+$report += "[MOTHERBOARD]"
+
+try {
+    $board = Get-CimInstance Win32_BaseBoard -ErrorAction Stop
+} catch {
+    $board = Get-WmiObject Win32_BaseBoard
+}
+
+if ($board) {
+    $report += "Fabricante: $(Clean-String $board.Manufacturer)"
+    $report += "Modelo    : $(Clean-String $board.Product)"
+} else {
+    $report += "Fabricante: No detectado"
+    $report += "Modelo    : No detectado"
+}
+
+$socket = "No detectado"
+if ($cpu -and $cpu.SocketDesignation) {
+    $socket = Clean-String $cpu.SocketDesignation
+}
+$report += "Socket    : $socket"
+$report += ""
+
+# ============================================================
+# BIOS
+# ============================================================
+$report += "[BIOS]"
+
+try {
+    $bios = Get-CimInstance Win32_BIOS -ErrorAction Stop
+} catch {
+    $bios = Get-WmiObject Win32_BIOS
+}
+
+if ($bios) {
+    $report += "Fabricante: $(Clean-String $bios.Manufacturer)"
+    $report += "Version   : $(Clean-String $bios.SMBIOSBIOSVersion)"
+} else {
+    $report += "Fabricante: No detectado"
+    $report += "Version   : No detectada"
+}
+$report += ""
+
+# ============================================================
+# VIDEO
+# ============================================================
+$report += "[VIDEO]"
+
+try {
+    $gpu = Get-CimInstance Win32_VideoController -ErrorAction Stop | Select-Object -First 1
+} catch {
+    $gpu = Get-WmiObject Win32_VideoController | Select-Object -First 1
+}
+
+if ($gpu) {
+    $report += "Modelo    : $(Clean-String $gpu.Name)"
+    
+    # AdapterRAM a veces viene negativo por overflow de 32 bits
+    $vram = $gpu.AdapterRAM
+    if ($vram -lt 0) {
+        $vram = $vram -band 0xFFFFFFFF
+    }
+    $vramMB = [math]::Round($vram / 1MB)
+    if ($vramMB -gt 0) {
+        $report += "VRAM      : $vramMB MB"
+    }
+} else {
+    $report += "Modelo    : No detectado"
+}
+$report += ""
+
+# ============================================================
+# Guardar y mostrar
+# ============================================================
+$report | Out-File -FilePath $outFile -Encoding utf8
+
+Clear-Host
+$report | ForEach-Object { Write-Host $_ }
+
+Write-Host ""
+Write-Host "==============================================" -ForegroundColor Green
+Write-Host "  Reporte guardado en:" -ForegroundColor Green
+Write-Host "  $outFile" -ForegroundColor Yellow
+Write-Host "==============================================" -ForegroundColor Green
+Write-Host ""
+Write-Host "Presione Enter para salir..." -NoNewline
+Read-Host | Out-Null
