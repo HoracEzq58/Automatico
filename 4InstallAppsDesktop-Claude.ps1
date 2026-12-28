@@ -6,7 +6,7 @@
 # Requiere: PowerShell 7 | Administrador | Chocolatey instalado
 # Flujo: 1)Instalar -> 1.5)ConfigEverything -> 2)Verificar faltantes ->
 #        2.5)Asegurar Chrome -> 3)Renombrar SSD -> 3.5)EmptyStandbyList ->
-#        3.6)Espanol Notepad++ -> 4)Anclar barra de tareas (layout XML) ->
+#        3.6)Espanol Notepad++ -> 4)Anclar barra de tareas (layout XML) -> aumenta Sleep a 45 seg 28-12-2026
 #        4.5)Quitar icono de Edge del escritorio -> reinicio (solo si se corre completo)
 # ================================================================================
 #
@@ -691,7 +691,7 @@ try {
     Set-ItemProperty $polKey -Name LockedStartLayout -Value 1 -Type DWord
     Set-ItemProperty $polKey -Name StartLayoutFile  -Value $xml -Type ExpandString
     Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 10
+    Start-Sleep -Seconds 45
 } catch {
     Write-Log "  [ERROR] Fallo armando el layout de la barra: $($_.Exception.Message)" "ERROR" "Red"
 } finally {
