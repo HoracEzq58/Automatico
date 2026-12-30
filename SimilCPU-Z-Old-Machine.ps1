@@ -1,6 +1,6 @@
 # ============================================================
 # Nombre de Archivo "SimilCPU-Z-Old-Machine.ps1"
-# Version 1 en pwsh - 21/12/2026   -  Grok
+# Version 2 en pwsh-Basada en V1 de Grok - 30/12/2026-Gemini-
 # Reporte de Hardware estilo CPU-Z (taller)
 # Compatible con PowerShell 7 (recomendado) y Windows PowerShell 5.1
 # Soporta DDR2 / DDR3 / DDR4 / DDR5
@@ -152,7 +152,7 @@ if ($slots -eq 0) {
 $report += ""
 
 # ============================================================
-# DISCOS
+# DISCOS Y CONTROLADORA (IDE / AHCI)
 # ============================================================
 $report += "[DISCO]"
 
@@ -162,11 +162,13 @@ try {
     $disks = Get-WmiObject Win32_DiskDrive
 }
 
+$tieneIDE = $false
 if ($disks) {
     foreach ($disk in $disks) {
         $model = Clean-String $disk.Model
         $iface = Clean-String $disk.InterfaceType
         $size  = [math]::Round($disk.Size / 1GB, 1)
+        if ($iface -match "IDE") { $tieneIDE = $true }
         $report += "Modelo    : $model"
         $report += "Interfaz  : $iface"
         $report += "Tamanio   : $size GB"
@@ -178,6 +180,46 @@ if ($disks) {
     $report += "Tamanio   : No detectado"
     $report += ""
 }
+
+$report += "--- Controladora de almacenamiento ---"
+try {
+    $ideCtrls = Get-CimInstance Win32_IDEController -ErrorAction Stop
+} catch {
+    $ideCtrls = Get-WmiObject Win32_IDEController
+}
+
+if ($ideCtrls) {
+    foreach ($ctrl in $ideCtrls) {
+        $ctrlName = Clean-String $ctrl.Name
+        if ($ctrlName -match "IDE") { $tieneIDE = $true }
+        $report += "Controladora: $ctrlName"
+    }
+} else {
+    $report += "Controladora: No detectada"
+}
+
+try {
+    $trimRaw = (fsutil behavior query DisableDeleteNotify) -join " "
+    if ($trimRaw -match "=\s*0") {
+        $report += "TRIM SSD  : Habilitado (0)"
+    } elseif ($trimRaw -match "=\s*1") {
+        $report += "TRIM SSD  : Deshabilitado (1)"
+    } else {
+        $report += "TRIM SSD  : Verificar manualmente"
+    }
+} catch {
+    $report += "TRIM SSD  : No consultado"
+}
+
+if ($tieneIDE) {
+    $report += ""
+    $report += "ADVERTENCIA [IDE / AHCI]:"
+    $report += "- Se detecto modo/interfaz IDE. Un SSD no debe quedar en modo IDE para uso normal."
+    $report += "- Recepcion / Formateo / Cambio a SSD: entrar al BIOS y cambiar SATA a AHCI ANTES de instalar."
+    $report += "- Si se clona un Windows ya instalado en IDE: preparar arranque seguro antes de pasar a AHCI para evitar pantallazo azul (INACCESSIBLE_BOOT_DEVICE)."
+    $report += "- Respaldar datos importantes antes de modificar modos SATA o particiones."
+}
+$report += ""
 
 # ============================================================
 # MOTHERBOARD + SOCKET
@@ -269,3 +311,19 @@ Write-Host "==============================================" -ForegroundColor Gre
 Write-Host ""
 Write-Host "Presione Enter para salir..." -NoNewline
 Read-Host | Out-Null
+```[cite: 4]
+
+---
+
+### 2. Paso a paso en el BIOS de Narvaja (`ECS H81H3-M4`, BIOS AMI)
+
+Como vas a hacer una **instalación limpia** con el nuevo SSD Patriot y sumar el HDD de almacenamiento en la **ECS H81H3-M4** (que cuenta con puertos SATA 6Gb/s y SATA 3Gb/s)[cite: 2], el orden más prolijo es:
+
+1. **Conectar los discos:** Dejá conectado el **SSD Patriot** (preferentemente en un puerto SATA 6Gb/s para sistema) y el **HDD de 320 GB** para datos/almacenamiento, junto con el pendrive booteable con Windows.
+2. **Entrar al BIOS:** Encendé el equipo y tocá repetidamente `Del` (o `Supr`) al arrancar para entrar al Setup AMI[cite: 2].
+3. **Pasar SATA a AHCI:** Entrá en la sección de configuración avanzada / **SATA Configuration** y buscá el parámetro de modo SATA (**SATA Mode** / **SATA Mode Selection**). Cambialo de `IDE` / `IDE Mode` a **AHCI Mode**.
+4. **Revisar arranque:** Verificá en el menú de arranque (o con `F7` para el menú de booteo rápido si lo muestra en pantalla) que el pendrive de instalación quede primero para arrancar el instalador.
+5. **Guardar y salir:** Guardá los cambios (`Save & Exit`) y reiniciá.
+6. **Instalar limpio:** Hacé la instalación en el SSD Patriot (asegurándote de seleccionar la unidad correcta al particionar/formatear) y, una vez adentro de Windows, corré de nuevo tu script de taller para confirmar que ya no figure en `IDE` y que `TRIM` esté habilitado.
+
+Si querés, cuando arranques con el Patriot y la instalación limpia me contás cómo quedó el reporte y armamos el paso a paso de las apps para Narvaja.
