@@ -311,19 +311,3 @@ Write-Host "==============================================" -ForegroundColor Gre
 Write-Host ""
 Write-Host "Presione Enter para salir..." -NoNewline
 Read-Host | Out-Null
-```[cite: 4]
-
----
-
-### 2. Paso a paso en el BIOS de Narvaja (`ECS H81H3-M4`, BIOS AMI)
-
-Como vas a hacer una **instalación limpia** con el nuevo SSD Patriot y sumar el HDD de almacenamiento en la **ECS H81H3-M4** (que cuenta con puertos SATA 6Gb/s y SATA 3Gb/s)[cite: 2], el orden más prolijo es:
-
-1. **Conectar los discos:** Dejá conectado el **SSD Patriot** (preferentemente en un puerto SATA 6Gb/s para sistema) y el **HDD de 320 GB** para datos/almacenamiento, junto con el pendrive booteable con Windows.
-2. **Entrar al BIOS:** Encendé el equipo y tocá repetidamente `Del` (o `Supr`) al arrancar para entrar al Setup AMI[cite: 2].
-3. **Pasar SATA a AHCI:** Entrá en la sección de configuración avanzada / **SATA Configuration** y buscá el parámetro de modo SATA (**SATA Mode** / **SATA Mode Selection**). Cambialo de `IDE` / `IDE Mode` a **AHCI Mode**.
-4. **Revisar arranque:** Verificá en el menú de arranque (o con `F7` para el menú de booteo rápido si lo muestra en pantalla) que el pendrive de instalación quede primero para arrancar el instalador.
-5. **Guardar y salir:** Guardá los cambios (`Save & Exit`) y reiniciá.
-6. **Instalar limpio:** Hacé la instalación en el SSD Patriot (asegurándote de seleccionar la unidad correcta al particionar/formatear) y, una vez adentro de Windows, corré de nuevo tu script de taller para confirmar que ya no figure en `IDE` y que `TRIM` esté habilitado.
-
-Si querés, cuando arranques con el Patriot y la instalación limpia me contás cómo quedó el reporte y armamos el paso a paso de las apps para Narvaja.
